@@ -154,6 +154,8 @@ func (c *Client) doOnce(ctx context.Context, method, path string, raw []byte, ou
 			return fmt.Errorf("%w: %s", ErrNotFound, msg)
 		case http.StatusConflict:
 			return fmt.Errorf("%w: %s", ErrDockerUnavailable, msg)
+		case http.StatusGone:
+			return fmt.Errorf("%w: %s", ErrWorkerReplaced, msg)
 		default:
 			return fmt.Errorf("%w: %w", ErrRunnerUnavailable, &runnerStatusError{code: resp.StatusCode, msg: msg})
 		}
@@ -182,9 +184,30 @@ func (c *Client) Exec(ctx context.Context, taskID string, req ExecRequest) (Exec
 	if err := ValidateTaskID(taskID); err != nil {
 		return ExecResponse{}, err
 	}
+	profile, err := NormalizeWorkerMemoryProfile(string(req.WorkerMemoryProfile))
+	if err != nil {
+		return ExecResponse{}, err
+	}
+	req.WorkerMemoryProfile = WireWorkerMemoryProfile(profile)
 	var out ExecResponse
-	err := c.doJSON(ctx, http.MethodPost, "/v1/tasks/"+url.PathEscape(taskID)+"/exec", req, &out)
+	endpoint := "/exec"
+	if req.WorkerMemoryProfile == WorkerMemoryProfileHeavy {
+		endpoint = "/exec-heavy"
+	}
+	err = c.doJSON(ctx, http.MethodPost, "/v1/tasks/"+url.PathEscape(taskID)+endpoint, req, &out)
 	return out, err
+}
+
+// CancelExec calls POST /v1/tasks/{id}/exec/{exec_id}/cancel.
+func (c *Client) CancelExec(ctx context.Context, taskID, execID string) error {
+	if err := ValidateTaskID(taskID); err != nil {
+		return err
+	}
+	if err := ValidateExecID(execID); err != nil {
+		return err
+	}
+	var out CancelExecResponse
+	return c.doJSON(ctx, http.MethodPost, "/v1/tasks/"+url.PathEscape(taskID)+"/exec/"+url.PathEscape(execID)+"/cancel", nil, &out)
 }
 
 // Kill calls POST /v1/tasks/{id}/kill.
@@ -204,5 +227,18 @@ func (c *Client) Delete(ctx context.Context, taskID string) (DeleteResponse, err
 	}
 	var out DeleteResponse
 	err := c.doJSON(ctx, http.MethodDelete, "/v1/tasks/"+url.PathEscape(taskID), nil, &out)
+	return out, err
+}
+
+// DeleteIfCurrent removes only the sandbox observed in the runner inventory.
+func (c *Client) DeleteIfCurrent(ctx context.Context, taskID, generation string) (DeleteResponse, error) {
+	if err := ValidateTaskID(taskID); err != nil {
+		return DeleteResponse{}, err
+	}
+	if generation == "" {
+		return DeleteResponse{}, ErrBadRequest
+	}
+	var out DeleteResponse
+	err := c.doJSON(ctx, http.MethodDelete, "/v1/tasks/"+url.PathEscape(taskID)+"/idle?generation="+url.QueryEscape(generation), nil, &out)
 	return out, err
 }

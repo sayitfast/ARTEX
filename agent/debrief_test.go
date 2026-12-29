@@ -34,6 +34,7 @@ func (f *fakeDebriefRecorder) TrafficExistsForTask(_ context.Context, taskID int
 }
 
 func TestParseDebriefSections(t *testing.T) {
+	t.Parallel()
 	text := `Finished the intent.
 
 DEBRIEF
@@ -68,6 +69,7 @@ ADJACENT_PIVOTS:
 }
 
 func TestParseDebriefToleratesEmptyAndNoHTTP(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		text string
@@ -99,6 +101,7 @@ func TestParseDebriefToleratesEmptyAndNoHTTP(t *testing.T) {
 }
 
 func TestVerifyDebriefTrafficFiltersMissingForeignAndNoHTTP(t *testing.T) {
+	t.Parallel()
 	rec := &fakeDebriefRecorder{
 		allowed: map[string]bool{"1700000000-0001": true, "1700000000-0003": true},
 		task:    7,
@@ -142,6 +145,7 @@ ADJACENT_PIVOTS:
 }
 
 func TestVerifyDebriefExcludesInvalidTokenWithoutStoringIt(t *testing.T) {
+	t.Parallel()
 	rec := &fakeDebriefRecorder{allowed: map[string]bool{"1700000000-0001": true}, task: 7}
 	text := `DEBRIEF
 FALSIFIED_CLAIMS:
@@ -159,6 +163,7 @@ FALSIFIED_CLAIMS:
 }
 
 func TestDebriefRedactsSecrets(t *testing.T) {
+	t.Parallel()
 	text := `DEBRIEF
 FALSIFIED_CLAIMS:
 - claim: Authorization: Bearer SECRETBEARER123456 rejected | evidence: password=SECRETPASS77 token=SECRETTOKEN99 | exchange_ids: 1700000000-0001
@@ -184,9 +189,26 @@ OBSERVED_DELTAS:
 			t.Fatalf("unquoted secret survived redaction for %q: %s", text, got)
 		}
 	}
+	for _, tc := range []struct {
+		text, secret, keep string
+	}{
+		{`Authorization: Digest username="admin", nonce="n0nc3val", response="SECRETRESP"`, "SECRETRESP", ""},
+		{`curl -H 'Authorization: Bearer examplevalue'|jq .`, "examplevalue", "|jq ."},
+		{`curl -H "Authorization: Bearer "abc\ SECRETTAIL https://target/api`, "SECRETTAIL", "https://target/api"},
+		{`Authorization: Digest username="admin", nonce="n0nc3val", response="SECRETDIGEST"; next step: run tests`, "SECRETDIGEST", "; next step: run tests"},
+	} {
+		got := redactDebriefText(tc.text)
+		if strings.Contains(got, tc.secret) || !strings.Contains(got, "[redacted]") {
+			t.Fatalf("secret %q survived redaction for %q: %s", tc.secret, tc.text, got)
+		}
+		if tc.keep != "" && !strings.Contains(got, tc.keep) {
+			t.Fatalf("redaction lost %q for %q: %s", tc.keep, tc.text, got)
+		}
+	}
 }
 
 func TestRenderTriggersUsesOneCombinedWorkerResultLookup(t *testing.T) {
+	t.Parallel()
 	env := newDataEnvelope()
 	look := triggerLookup{
 		intentSummary: func(int64) string { return "intent summary" },
@@ -240,6 +262,7 @@ func TestRenderTriggersUsesOneCombinedWorkerResultLookup(t *testing.T) {
 }
 
 func TestAttachDebriefMetadataAndWorkerOutputMap(t *testing.T) {
+	t.Parallel()
 	rec := &fakeDebriefRecorder{allowed: map[string]bool{"1700000000-0001": true}, task: 7}
 	act := db.Activity{
 		Kind: "result",
@@ -299,6 +322,7 @@ ADJACENT_PIVOTS:
 }
 
 func TestFrameWorkerDebriefStaysInDataEnvelope(t *testing.T) {
+	t.Parallel()
 	if frameWorkerDebrief(newDataEnvelope(), "") != "" {
 		t.Fatal("empty debrief should render nothing")
 	}
@@ -334,6 +358,7 @@ func TestFrameWorkerDebriefStaysInDataEnvelope(t *testing.T) {
 }
 
 func TestWorkerAndPlannerPromptsCarryFalsificationAndDebrief(t *testing.T) {
+	t.Parallel()
 	seeds := BuiltinPromptSeeds()
 	worker := seeds["worker"]
 	for _, marker := range []string{
@@ -377,6 +402,7 @@ func TestWorkerAndPlannerPromptsCarryFalsificationAndDebrief(t *testing.T) {
 }
 
 func TestParseDebriefResetsSectionOnUnknownHeader(t *testing.T) {
+	t.Parallel()
 	d, found := ParseDebrief(`DEBRIEF
 FALSIFIED_CLAIMS:
 - claim: kept claim
@@ -392,6 +418,7 @@ FALSIFIED_CLAIMS:
 }
 
 func TestVerifyDebriefCountsAllCitedIDsOfDroppedEntry(t *testing.T) {
+	t.Parallel()
 	rec := &fakeDebriefRecorder{allowed: map[string]bool{"1234567890-0001": true, "1234567890-0002": true}, task: 7}
 	d, _ := ParseDebrief(`DEBRIEF
 FALSIFIED_CLAIMS:
@@ -407,6 +434,7 @@ FALSIFIED_CLAIMS:
 }
 
 func TestParseDebriefRejectsTruncatedCitationOverflow(t *testing.T) {
+	t.Parallel()
 	var b strings.Builder
 	b.WriteString("DEBRIEF\nFALSIFIED_CLAIMS:\n- claim: many ids | exchange_ids: ")
 	for i := 1; i <= debriefMaxIDs+1; i++ {
@@ -423,6 +451,118 @@ func TestParseDebriefRejectsTruncatedCitationOverflow(t *testing.T) {
 	got := verifyDebriefTraffic(context.Background(), 7, &fakeDebriefRecorder{allowed: map[string]bool{}, task: 7}, d)
 	if len(got.FalsifiedClaims) != 0 || got.ExcludedEntries != 1 || got.ExcludedExchangeIDs != debriefMaxIDs {
 		t.Fatalf("overflow verify = %+v", got)
+	}
+}
+
+func TestParseDebriefAuditsOverbroadFalsifiedClaims(t *testing.T) {
+	t.Parallel()
+	text := `Finished testing.
+
+DEBRIEF
+FALSIFIED_CLAIMS:
+- claim: not vulnerable to SQL injection anywhere | evidence: single-quote probe on /login returned 400 | exchange_ids: 1700000000-0001
+- claim: POST /wifi_settings tested with 10 concurrent requests; returned 429 rate limit | evidence: all 10 requests throttled | exchange_ids: 1700000000-0002
+OBSERVED_DELTAS: []
+ADJACENT_PIVOTS: []
+`
+	d, found := ParseDebrief(text)
+	if !found {
+		t.Fatal("debrief not detected")
+	}
+	if len(d.FalsifiedClaims) != 2 {
+		t.Fatalf("falsified claims = %+v", d.FalsifiedClaims)
+	}
+
+	overbroad := d.FalsifiedClaims[0]
+	if overbroad.Claim != "not vulnerable to SQL injection anywhere" {
+		t.Fatalf("original claim text must be preserved verbatim, got %q", overbroad.Claim)
+	}
+	if overbroad.Evidence != "single-quote probe on /login returned 400" {
+		t.Fatalf("original evidence text must be preserved verbatim, got %q", overbroad.Evidence)
+	}
+	if overbroad.ScopeWarning == "" {
+		t.Fatalf("expected ScopeWarning on overbroad falsified claim, got %+v", overbroad)
+	}
+
+	scoped := d.FalsifiedClaims[1]
+	if scoped.ScopeWarning != "" {
+		t.Fatalf("scoped falsified claim must not carry ScopeWarning, got %+v", scoped)
+	}
+
+	rendered := formatDebriefSummary(&d)
+	lines := strings.Split(rendered, "\n")
+	var overbroadLine, scopedLine string
+	for _, line := range lines {
+		if strings.Contains(line, "not vulnerable to SQL injection anywhere") {
+			overbroadLine = line
+		}
+		if strings.Contains(line, "POST /wifi_settings") {
+			scopedLine = line
+		}
+	}
+	if !strings.Contains(overbroadLine, debriefLocalOnlyTag) {
+		t.Fatalf("overbroad claim missing %q in rendered summary:\n%s", debriefLocalOnlyTag, rendered)
+	}
+	if strings.Contains(scopedLine, debriefLocalOnlyTag) {
+		t.Fatalf("scoped claim must not carry %q in rendered summary:\n%s", debriefLocalOnlyTag, rendered)
+	}
+
+	// Verify attachDebriefMetadata + workerOutputMap preserve ScopeWarning and
+	// frameWorkerDebrief keeps the rendered tag cleanly inside the data envelope.
+	rec := &fakeDebriefRecorder{
+		allowed: map[string]bool{"1700000000-0001": true, "1700000000-0002": true},
+		task:    7,
+	}
+	act := attachDebriefMetadata(context.Background(), 7, rec, db.Activity{
+		Kind:    "result",
+		Detail:  text,
+		Summary: "Finished testing.",
+	})
+	stored := debriefFromMetadata(act.Metadata)
+	if stored == nil || len(stored.FalsifiedClaims) != 2 || stored.FalsifiedClaims[0].ScopeWarning == "" || stored.FalsifiedClaims[1].ScopeWarning != "" {
+		t.Fatalf("attached debrief metadata lost ScopeWarning: %+v", stored)
+	}
+	outMap := workerOutputMap(11, &db.Node{}, &act, "Finished testing.")
+	embedded, ok := outMap["debrief"].(Debrief)
+	if !ok || len(embedded.FalsifiedClaims) != 2 || embedded.FalsifiedClaims[0].ScopeWarning == "" {
+		t.Fatalf("workerOutputMap debrief = %#v", outMap["debrief"])
+	}
+	env := newDataEnvelope()
+	framed := frameWorkerDebrief(env, formatDebriefSummary(stored))
+	if !strings.Contains(framed, dataOpenPrefix+env.nonce+" field=worker_debrief]]") || !strings.Contains(framed, debriefLocalOnlyTag) {
+		t.Fatalf("framed debrief missing envelope or local-only tag: %s", framed)
+	}
+}
+
+func TestParseDebriefEvidenceLocusDoesNotMaskUnscopedClaim(t *testing.T) {
+	t.Parallel()
+
+	text := `DEBRIEF
+falsified_claims:
+- claim: not vulnerable to SQL injection | evidence: probe on /login returned 400 | exchange_ids: 1700000000-0010
+- claim: /login param q is not vulnerable to error-based SQL injection | evidence: probe on /login returned 400 | exchange_ids: 1700000000-0011
+- claim: /login param q returned 400 | evidence: no SQL injection anywhere | exchange_ids: 1700000000-0012
+observed_deltas: []
+adjacent_pivots: []`
+
+	d, ok := ParseDebrief(text)
+	if !ok || len(d.FalsifiedClaims) != 3 {
+		t.Fatalf("ParseDebrief ok=%v len=%d claims=%+v", ok, len(d.FalsifiedClaims), d.FalsifiedClaims)
+	}
+	if d.FalsifiedClaims[0].ScopeWarning == "" {
+		t.Fatalf("evidence locus must not clear ScopeWarning on unscoped claim: %+v", d.FalsifiedClaims[0])
+	}
+	if d.FalsifiedClaims[1].ScopeWarning != "" {
+		t.Fatalf("properly scoped claim must not receive ScopeWarning: %+v", d.FalsifiedClaims[1])
+	}
+	if d.FalsifiedClaims[2].ScopeWarning == "" {
+		t.Fatalf("overbroad universal negation in evidence must still set ScopeWarning: %+v", d.FalsifiedClaims[2])
+	}
+	rendered := formatDebriefSummary(&d)
+	for _, line := range strings.Split(rendered, "\n") {
+		if strings.Contains(line, "not vulnerable to SQL injection |") && !strings.Contains(line, debriefLocalOnlyTag) {
+			t.Fatalf("rendered unscoped claim missing %q: %s", debriefLocalOnlyTag, line)
+		}
 	}
 }
 

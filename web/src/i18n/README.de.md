@@ -9,17 +9,27 @@ der englische Text. Lass beim Übersetzen die Schlüssel, Platzhalter wie `{name
 HTML-Tags zur Formatierung, Aktionen in Go-Templates sowie wörtliche Befehls-
 und API-Beispiele unverändert.
 
-Derzeit stehen Englisch (`en`), Türkisch (`tr`), Französisch (`fr`),
-brasilianisches Portugiesisch (`pt-BR`), vereinfachtes Chinesisch (`zh-CN`)
+Derzeit stehen Englisch (`en`), Türkisch (`tr`), Spanisch (`es`),
+Französisch (`fr`), Indonesisch (`id`), brasilianisches Portugiesisch (`pt-BR`),
+vereinfachtes Chinesisch (`zh-CN`), traditionelles Chinesisch (Taiwan, `zh-TW`)
 und Vietnamesisch (`vi`) zur Verfügung. Die Sprachauswahl in den Einstellungen
-übernimmt die Einträge direkt aus `LOCALES`. Eine im Browser unter `artex.locale`
-gespeicherte Auswahl hat Vorrang. Andernfalls prüft die Anwendung für jede
-bevorzugte Browsersprache zuerst das vollständige Sprachkürzel und dann die
-Grundsprache. Für alle chinesischen Sprachvarianten verwendet sie das Wörterbuch
-für vereinfachtes Chinesisch. Beim statischen Export und wenn keine unterstützte
+übernimmt die Einträge direkt aus `LOCALES`.
+
+Eine im Browser unter `artex.locale` gespeicherte Auswahl hat Vorrang.
+Andernfalls prüft die Anwendung für jede bevorzugte Browsersprache zuerst
+das vollständige Sprachkürzel und dann die Grundsprache. Für `zh-Hant`,
+`zh-TW`, `zh-HK` und `zh-MO` sowie deren Varianten (etwa `zh-Hant-HK`)
+verwendet sie das Wörterbuch `zh-TW`, für alle anderen chinesischen
+Sprachkürzel `zh-CN`. Beim statischen Export und wenn keine unterstützte
 Sprache gefunden wird, bleibt Englisch die Standardsprache. Da die Anwendung
 die Sprache beim Laden des Moduls ermittelt, speichert sie beim Sprachwechsel
 die Auswahl und lädt die Seite neu.
+
+Jedes Wörterbuch ist eine eigene Datei, und der Browser lädt nur das der aktiven
+Sprache. `index.ts` wartet darauf, bevor Module ausgeführt werden, die `t()`
+aufrufen. So sind auch Modulkonstanten übersetzt. Englisch benötigt kein
+Wörterbuch. Schlägt der Download fehl, bleibt die Oberfläche bis zum nächsten
+Laden der Seite auf Englisch.
 
 Um eine Sprache hinzuzufügen, lege die Datei `locales/<code>.json` an und trage
 die Sprache in `index.ts` unter `Locale`, `LOCALES`, `DICTIONARIES` und
@@ -46,3 +56,7 @@ Eine Person mit Vietnamesisch als Muttersprache hat das vietnamesische
 Wörterbuch anhand der englischen Schlüssel übersetzt und die Fachbegriffe
 an den Sprachgebrauch vietnamesischer IT-Sicherheitsfachleute angepasst.
 Auch diese Übersetzung beschränkt sich auf die Benutzeroberfläche.
+
+Das spanische Wörterbuch basiert auf den englischen Schlüsseln und verwendet
+neutrales, international verständliches Spanisch mit der in der IT-Sicherheit
+üblichen Terminologie. Es übersetzt ebenfalls nur die Benutzeroberfläche.
